@@ -23,7 +23,7 @@ type DeliveryZone = {
 };
 
 export default function AdminDashboard() {
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(adminEmail);
   const [password, setPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -322,21 +322,21 @@ export default function AdminDashboard() {
   return (
     <main className="min-h-screen bg-[#f7f8fc] px-5 py-10 text-[#1d2942] sm:px-8">
       <div className="mx-auto max-w-6xl">
-        <div className="flex items-center justify-between gap-4"><div><Link to="/" className="text-sm font-semibold text-[#4163e8]">Akwaaba Goods</Link><h1 className="mt-2 font-serif text-4xl font-bold">Store admin</h1></div>{authorized && <button onClick={signOut} className="inline-flex items-center gap-2 rounded-full border border-[#dbe0e9] bg-white px-4 py-2 text-sm font-semibold"><LogOut size={15} /> Sign out</button>}</div>
+        <div className="flex items-center justify-between gap-4"><div><Link to="/" className="text-sm font-semibold text-[#4163e8]">Akwaaba Goods</Link><h1 className="mt-2 font-serif text-4xl font-bold">Owner admin access</h1></div>{authorized && <button onClick={signOut} className="inline-flex items-center gap-2 rounded-full border border-[#dbe0e9] bg-white px-4 py-2 text-sm font-semibold"><LogOut size={15} /> Sign out</button>}</div>
         {message && <p role="status" className="mt-4 rounded-lg bg-white p-3 text-sm">{message}</p>}
         {!ready ? <div className="mt-8 flex items-center gap-2 text-sm"><LoaderCircle className="animate-spin" size={16} /> Loading…</div> : !session ? (
           <div className="mt-8 max-w-md space-y-4">
-            <form onSubmit={signInWithPassword} className="space-y-4 rounded-2xl border border-[#e1e6ef] bg-white p-6">
-              <h2 className="font-serif text-xl font-bold">Owner sign in</h2>
-              <label className="block text-sm font-semibold">Admin email<input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1.5 w-full rounded-lg border border-[#dbe0e9] px-3 py-2.5" /></label>
-              <label className="block text-sm font-semibold">Owner password<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} className="mt-1.5 w-full rounded-lg border border-[#dbe0e9] px-3 py-2.5" /></label>
-              <button disabled={signingIn} className="w-full rounded-full bg-[#4163e8] px-5 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{signingIn ? "Signing in…" : "Sign in with password"}</button>
+            <form onSubmit={sendLoginLink} className="space-y-3 rounded-2xl border border-[#dbe0e9] bg-white p-6 shadow-sm">
+              <h2 className="font-serif text-xl font-bold">First time? Set up your password</h2>
+              <p className="text-sm leading-6 text-[#69758a]">Send a one-time sign-in link to the owner email below. The link lets you create or recover your password; it does not open store orders.</p>
+              <label className="block text-sm font-semibold">Owner email<input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1.5 w-full rounded-lg border border-[#dbe0e9] px-3 py-2.5" /></label>
+              <button disabled={sendingLoginLink || cooldownSeconds > 0} className="w-full rounded-full bg-[#4163e8] px-5 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{sendingLoginLink ? "Sending setup link…" : cooldownSeconds > 0 ? `Resend available in ${cooldownSeconds}s` : "Send password setup link"}</button>
             </form>
-            <form onSubmit={sendLoginLink} className="space-y-3 rounded-2xl border border-[#e1e6ef] bg-white p-5">
-              <p className="text-sm font-semibold">First-time setup or recovery</p>
-              <p className="text-xs leading-5 text-[#69758a]">Use a secure email link to sign in, then set your private password inside the admin dashboard.</p>
-              <label className="block text-xs font-semibold">Admin email<input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1.5 w-full rounded-lg border border-[#dbe0e9] px-3 py-2.5 text-sm" /></label>
-              <button disabled={sendingLoginLink || cooldownSeconds > 0} className="w-full rounded-full border border-[#dbe0e9] bg-white px-5 py-3 text-sm font-bold text-[#344768] disabled:cursor-not-allowed disabled:opacity-50">{sendingLoginLink ? "Sending sign-in link…" : cooldownSeconds > 0 ? `Resend available in ${cooldownSeconds}s` : "Email a one-time sign-in link"}</button>
+            <form onSubmit={signInWithPassword} className="space-y-4 rounded-2xl border border-[#e1e6ef] bg-white p-6">
+              <h2 className="font-serif text-xl font-bold">Already set a password?</h2>
+              <label className="block text-sm font-semibold">Owner email<input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1.5 w-full rounded-lg border border-[#dbe0e9] px-3 py-2.5" /></label>
+              <label className="block text-sm font-semibold">Owner password<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} className="mt-1.5 w-full rounded-lg border border-[#dbe0e9] px-3 py-2.5" /></label>
+              <button disabled={signingIn} className="w-full rounded-full border border-[#dbe0e9] bg-white px-5 py-3 text-sm font-bold text-[#344768] disabled:cursor-not-allowed disabled:opacity-50">{signingIn ? "Signing in…" : "Sign in with password"}</button>
             </form>
           </div>
         ) : !authorized ? <p className="mt-8 rounded-xl border border-[#e1e6ef] bg-white p-6">This signed-in account is not authorized to manage the store.</p> : !passwordAuthenticated ? (
