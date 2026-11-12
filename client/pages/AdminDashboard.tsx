@@ -24,8 +24,14 @@ type DeliveryZone = {
 
 export default function AdminDashboard() {
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [signingIn, setSigningIn] = useState(false);
+  const [updatingPassword, setUpdatingPassword] = useState(false);
   const [session, setSession] = useState<any>(null);
   const [authorized, setAuthorized] = useState(false);
+  const [passwordAuthenticated, setPasswordAuthenticated] = useState(false);
   const [ready, setReady] = useState(false);
   const [message, setMessage] = useState("");
   const [sendingLoginLink, setSendingLoginLink] = useState(false);
@@ -106,6 +112,7 @@ export default function AdminDashboard() {
     const checkAdmin = async () => {
       if (!session?.user?.id) {
         setAuthorized(false);
+        setPasswordAuthenticated(false);
         return;
       }
       const { data, error } = await supabase
@@ -115,10 +122,72 @@ export default function AdminDashboard() {
         .maybeSingle();
       const isAdmin = !error && Boolean(data);
       setAuthorized(isAdmin);
-      if (isAdmin) await loadDashboard();
+      if (!isAdmin) {
+        setPasswordAuthenticated(false);
+        return;
+      }
+      const { data: claimsData, error: claimsError } = await supabase.auth.getClaims(session.access_token);
+      if (claimsError) {
+        setPasswordAuthenticated(false);
+        return;
+      }
+      const authMethods = claimsData?.claims?.amr;
+      const signedInWithPassword = Array.isArray(authMethods) && authMethods.some((method) => method.method === "password");
+      setPasswordAuthenticated(signedInWithPassword);
+      if (signedInWithPassword) await loadDashboard();
     };
     void checkAdmin();
   }, [session, loadDashboard]);
+
+  const signInWithPassword = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (signingIn) return;
+    if (email.trim().toLowerCase() !== adminEmail) {
+      setMessage("This email is not on the store-admin allowlist.");
+      return;
+    }
+    setSigningIn(true);
+    setMessage("");
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email: adminEmail, password });
+      setMessage(error ? "The admin password was not accepted." : "Signing in securely…");
+    } catch {
+      setMessage("Could not reach Supabase Auth. Check your connection and try again.");
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const updateAdminPassword = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (updatingPassword) return;
+    if (newPassword.length < 12) {
+      setMessage("Use a password with at least 12 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setMessage("The passwords do not match.");
+      return;
+    }
+    setUpdatingPassword(true);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) {
+        setMessage("Could not update the admin password. Try again.");
+        return;
+      }
+      setNewPassword("");
+      setConfirmPassword("");
+      await supabase.auth.signOut();
+      setAuthorized(false);
+      setPasswordAuthenticated(false);
+      setMessage("Password saved. Sign in again with your new password to open the dashboard.");
+    } catch {
+      setMessage("Could not reach Supabase Auth. Check your connection and try again.");
+    } finally {
+      setUpdatingPassword(false);
+    }
+  };
 
   const sendLoginLink = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -256,13 +325,33 @@ export default function AdminDashboard() {
         <div className="flex items-center justify-between gap-4"><div><Link to="/" className="text-sm font-semibold text-[#4163e8]">Akwaaba Goods</Link><h1 className="mt-2 font-serif text-4xl font-bold">Store admin</h1></div>{authorized && <button onClick={signOut} className="inline-flex items-center gap-2 rounded-full border border-[#dbe0e9] bg-white px-4 py-2 text-sm font-semibold"><LogOut size={15} /> Sign out</button>}</div>
         {message && <p role="status" className="mt-4 rounded-lg bg-white p-3 text-sm">{message}</p>}
         {!ready ? <div className="mt-8 flex items-center gap-2 text-sm"><LoaderCircle className="animate-spin" size={16} /> Loading…</div> : !session ? (
-          <form onSubmit={sendLoginLink} className="mt-8 max-w-md space-y-4 rounded-2xl border border-[#e1e6ef] bg-white p-6">
-            <h2 className="font-serif text-xl font-bold">Admin sign in</h2>
-            <label className="block text-sm font-semibold">Admin email<input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1.5 w-full rounded-lg border border-[#dbe0e9] px-3 py-2.5" /></label>
-            <button disabled={sendingLoginLink || cooldownSeconds > 0} className="w-full rounded-full bg-[#4163e8] px-5 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{sendingLoginLink ? "Sending sign-in link…" : cooldownSeconds > 0 ? `Resend available in ${cooldownSeconds}s` : "Email me a secure sign-in link"}</button>
-          </form>
-        ) : !authorized ? <p className="mt-8 rounded-xl border border-[#e1e6ef] bg-white p-6">This signed-in account is not authorized to manage the store.</p> : (
+          <div className="mt-8 max-w-md space-y-4">
+            <form onSubmit={signInWithPassword} className="space-y-4 rounded-2xl border border-[#e1e6ef] bg-white p-6">
+              <h2 className="font-serif text-xl font-bold">Owner sign in</h2>
+              <label className="block text-sm font-semibold">Admin email<input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1.5 w-full rounded-lg border border-[#dbe0e9] px-3 py-2.5" /></label>
+              <label className="block text-sm font-semibold">Owner password<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} className="mt-1.5 w-full rounded-lg border border-[#dbe0e9] px-3 py-2.5" /></label>
+              <button disabled={signingIn} className="w-full rounded-full bg-[#4163e8] px-5 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{signingIn ? "Signing in…" : "Sign in with password"}</button>
+            </form>
+            <form onSubmit={sendLoginLink} className="space-y-3 rounded-2xl border border-[#e1e6ef] bg-white p-5">
+              <p className="text-sm font-semibold">First-time setup or recovery</p>
+              <p className="text-xs leading-5 text-[#69758a]">Use a secure email link to sign in, then set your private password inside the admin dashboard.</p>
+              <label className="block text-xs font-semibold">Admin email<input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1.5 w-full rounded-lg border border-[#dbe0e9] px-3 py-2.5 text-sm" /></label>
+              <button disabled={sendingLoginLink || cooldownSeconds > 0} className="w-full rounded-full border border-[#dbe0e9] bg-white px-5 py-3 text-sm font-bold text-[#344768] disabled:cursor-not-allowed disabled:opacity-50">{sendingLoginLink ? "Sending sign-in link…" : cooldownSeconds > 0 ? `Resend available in ${cooldownSeconds}s` : "Email a one-time sign-in link"}</button>
+            </form>
+          </div>
+        ) : !authorized ? <p className="mt-8 rounded-xl border border-[#e1e6ef] bg-white p-6">This signed-in account is not authorized to manage the store.</p> : !passwordAuthenticated ? (
+          <section className="mt-8 max-w-xl rounded-2xl border border-[#e1e6ef] bg-white p-5">
+            <h2 className="font-serif text-xl font-bold">Set your owner password</h2>
+            <p className="mt-1 text-sm text-[#69758a]">Email links can only set or recover your password. They cannot open the store dashboard.</p>
+            <PasswordUpdateForm newPassword={newPassword} confirmPassword={confirmPassword} updatingPassword={updatingPassword} onNewPasswordChange={setNewPassword} onConfirmPasswordChange={setConfirmPassword} onSubmit={updateAdminPassword} />
+          </section>
+        ) : (
           <div className="mt-8 space-y-10">
+            <section className="rounded-2xl border border-[#e1e6ef] bg-white p-5">
+              <h2 className="font-serif text-xl font-bold">Owner password</h2>
+              <p className="mt-1 text-sm text-[#69758a]">Set or change your private password. Use at least 12 characters.</p>
+              <PasswordUpdateForm newPassword={newPassword} confirmPassword={confirmPassword} updatingPassword={updatingPassword} onNewPasswordChange={setNewPassword} onConfirmPasswordChange={setConfirmPassword} onSubmit={updateAdminPassword} />
+            </section>
             <section><h2 className="font-serif text-2xl font-bold">Products and inventory</h2><p className="mt-1 text-sm text-[#69758a]">Blank stock means inventory has not been entered yet.</p><div className="mt-4 grid gap-3">{products.map((product) => <ProductEditor key={product.id} product={product} onChange={(next) => setProducts((current) => current.map((item) => item.id === next.id ? next : item))} onSave={saveProduct} />)}</div></section>
             <section><h2 className="font-serif text-2xl font-bold">Delivery zones</h2><p className="mt-1 text-sm text-[#69758a]">Set the available areas and delivery fees shown at checkout.</p><form onSubmit={addDeliveryZone} className="mt-4 flex flex-wrap gap-2 rounded-xl border border-[#e1e6ef] bg-white p-4"><input required maxLength={100} value={zoneName} onChange={(event) => setZoneName(event.target.value)} placeholder="Area name" className="min-w-40 flex-1 rounded-lg border px-3 py-2 text-sm" /><input required type="number" min="0" step="0.01" value={zoneFee} onChange={(event) => setZoneFee(event.target.value)} placeholder="Fee GH₵" className="w-32 rounded-lg border px-3 py-2 text-sm" /><button className="rounded-full bg-[#4163e8] px-4 py-2 text-sm font-bold text-white">Add zone</button></form><div className="mt-3 grid gap-3">{deliveryZones.map((zone) => <DeliveryZoneEditor key={zone.id} zone={zone} onSave={saveDeliveryZone} />)}{deliveryZones.length === 0 && <p className="rounded-xl border border-[#e1e6ef] bg-white p-4 text-sm">No delivery zones yet. Add the areas and fees you serve.</p>}</div></section>
             <section><h2 className="font-serif text-2xl font-bold">Orders, delivery and payments</h2><p className="mt-1 text-sm text-[#69758a]">No online payments are collected; record the payment status after confirming with the customer.</p><div className="mt-4 grid gap-4">{orders.length === 0 ? <p className="rounded-xl border border-[#e1e6ef] bg-white p-5 text-sm">No orders yet.</p> : orders.map((order) => <OrderEditor key={order.id} order={order} onSave={updateOrder} />)}</div></section>
@@ -272,6 +361,28 @@ export default function AdminDashboard() {
       </div>
     </main>
   );
+}
+
+function PasswordUpdateForm({
+  newPassword,
+  confirmPassword,
+  updatingPassword,
+  onNewPasswordChange,
+  onConfirmPasswordChange,
+  onSubmit,
+}: {
+  newPassword: string;
+  confirmPassword: string;
+  updatingPassword: boolean;
+  onNewPasswordChange: (value: string) => void;
+  onConfirmPasswordChange: (value: string) => void;
+  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+}) {
+  return <form onSubmit={onSubmit} className="mt-4 grid gap-3 sm:grid-cols-2">
+    <label className="block text-xs font-semibold">New password<input type="password" autoComplete="new-password" minLength={12} required value={newPassword} onChange={(event) => onNewPasswordChange(event.target.value)} className="mt-1.5 w-full rounded-lg border border-[#dbe0e9] px-3 py-2.5 text-sm" /></label>
+    <label className="block text-xs font-semibold">Confirm password<input type="password" autoComplete="new-password" minLength={12} required value={confirmPassword} onChange={(event) => onConfirmPasswordChange(event.target.value)} className="mt-1.5 w-full rounded-lg border border-[#dbe0e9] px-3 py-2.5 text-sm" /></label>
+    <button disabled={updatingPassword} className="rounded-full bg-[#4163e8] px-5 py-3 text-sm font-bold text-white disabled:opacity-50 sm:col-span-2">{updatingPassword ? "Saving password…" : "Save owner password"}</button>
+  </form>;
 }
 
 function DeliveryZoneEditor({ zone, onSave }: { zone: DeliveryZone; onSave: (zone: DeliveryZone) => void }) {
