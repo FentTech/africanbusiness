@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowLeft, LoaderCircle, ShoppingBag } from "lucide-react";
 import { fetchStoreProducts } from "@/lib/storeProducts";
 import { supabase } from "@/lib/supabase";
+import { products as seedProducts } from "@shared/productCatalog";
 import { readCart, writeCart, type CartLine } from "@/lib/cart";
 import type { Product } from "@shared/productCatalog";
 
@@ -20,31 +21,32 @@ type DeliveryZone = {
 };
 
 export default function Checkout() {
-  const [cart, setCart] = useState<CartLine[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
+  const [cart, setCart] = useState<CartLine[]>(() => readCart());
+  const [products, setProducts] = useState<Product[]>(seedProducts);
   const [deliveryZones, setDeliveryZones] = useState<DeliveryZone[]>([]);
   const [selectedDeliveryZoneId, setSelectedDeliveryZoneId] = useState("");
-  const [catalogReady, setCatalogReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [order, setOrder] = useState<{ orderNumber: number; trackingToken: string; minimumSubtotalGhs: number } | null>(null);
   const [whatsAppOrder, setWhatsAppOrder] = useState<WhatsAppOrder | null>(null);
 
   useEffect(() => {
-    setCart(readCart());
-    void Promise.all([
-      fetchStoreProducts(),
-      supabase.from("store_delivery_zones").select("id,name,fee_ghs").eq("active", true).order("name"),
-    ]).then(([catalog, zones]) => {
-      setProducts(catalog);
-      if (!zones.error) {
-        const activeZones = (zones.data ?? []).map((zone) => ({ ...zone, fee_ghs: Number(zone.fee_ghs) }));
-        setDeliveryZones(activeZones);
-        setSelectedDeliveryZoneId(activeZones[0]?.id ?? "");
-      }
+    void fetchStoreProducts().then((catalog) => {
+      if (catalog.length > 0) setProducts(catalog);
     }).catch(() => {
-      setError("Product details are temporarily unavailable.");
-    }).finally(() => setCatalogReady(true));
+      setError("The live catalog is temporarily unavailable. Review your saved cart and try placing your order again.");
+    });
+    void supabase.from("store_delivery_zones").select("id,name,fee_ghs").eq("active", true).order("name").then(({ data, error: zonesError }) => {
+      if (zonesError) {
+        setError("Delivery options are temporarily unavailable.");
+        return;
+      }
+      const activeZones = (data ?? []).map((zone) => ({ ...zone, fee_ghs: Number(zone.fee_ghs) }));
+      setDeliveryZones(activeZones);
+      setSelectedDeliveryZoneId(activeZones[0]?.id ?? "");
+    }, () => {
+      setError("Delivery options are temporarily unavailable.");
+    });
   }, []);
 
   const cartProducts = useMemo(() => cart.map((line) => ({
@@ -105,7 +107,7 @@ export default function Checkout() {
       <div className="mx-auto max-w-3xl">
         <Link to="/" className="inline-flex items-center gap-2 text-sm font-semibold text-[#4163e8]"><ArrowLeft size={16} /> Continue shopping</Link>
         <h1 className="mt-6 font-serif text-4xl font-bold">{order ? "Order received" : "Your order"}</h1>
-        {!catalogReady ? <p className="mt-6 text-sm text-[#69758a]">Loading your cart…</p> : order ? (
+        {order ? (
           <section className="mt-6 rounded-2xl border border-[#e1e6ef] bg-white p-6 shadow-sm">
             <p className="text-sm leading-6 text-[#667086]">Your order is pending. We’ll confirm the exact variant prices and delivery fee with you on WhatsApp before confirming the order.</p>
             <p className="mt-5 text-sm font-bold">Order #{order.orderNumber}</p>
